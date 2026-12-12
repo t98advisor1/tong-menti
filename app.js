@@ -1395,6 +1395,290 @@
       });
     }
 
+    // ==================== 구글 시트 질문함 (AI가 시트에 질문을 넣고 여기서 불러오기) ====================
+    var SHEET_URL_KEY = 'tong_menti_sheet_url_v1';
+    var SHEET_COLS = ['세트', '순서', '유형', '질문', '보기', '정답', '단어수', '척도낮음', '척도높음', 'X축', 'Y축', '결과가리기'];
+    var SHEET_TYPE_NAMES = { wordcloud: '워드클라우드', poll: '투표', scale: '척도', ranking: '순위', points100: '100점배분', matrix2x2: '사분면', quiz: '퀴즈', open: '자유의견' };
+    var sheetSets = [];
+
+    function sheetNorm(v) { return String(v == null ? '' : v).replace(/\s+/g, '').toLowerCase(); }
+
+    // 쉼표(CSV) 또는 탭(시트에서 복사) 구분 텍스트를 표로 읽기. 따옴표 안의 줄바꿈도 지원.
+    function parseDelimited(text) {
+      text = String(text || '').replace(/^﻿/, '');
+      var firstLine = text.split(/\r?\n/)[0] || '';
+      var delim = firstLine.indexOf('\t') >= 0 ? '\t' : ',';
+      var rows = [], row = [], cell = '', inQ = false;
+      for (var i = 0; i < text.length; i++) {
+        var ch = text[i];
+        if (inQ) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') { cell += '"'; i++; } else inQ = false;
+          } else cell += ch;
+        } else if (ch === '"' && cell === '') inQ = true;
+        else if (ch === delim) { row.push(cell); cell = ''; }
+        else if (ch === '\n' || ch === '\r') {
+          if (ch === '\r' && text[i + 1] === '\n') i++;
+          row.push(cell); rows.push(row); row = []; cell = '';
+        } else cell += ch;
+      }
+      if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+      return rows.filter(function (r) { return r.some(function (c) { return String(c).trim() !== ''; }); });
+    }
+
+    function sheetTypeOf(v) {
+      var t = sheetNorm(v);
+      if (!t) return '';
+      if (TYPE_META[v]) return v;
+      if (t.indexOf('워드') >= 0 || t.indexOf('단어') >= 0 || t.indexOf('word') >= 0) return 'wordcloud';
+      if (t.indexOf('퀴즈') >= 0 || t.indexOf('quiz') >= 0) return 'quiz';
+      if (t.indexOf('척도') >= 0 || t.indexOf('scale') >= 0) return 'scale';
+      if (t.indexOf('순위') >= 0 || t.indexOf('rank') >= 0) return 'ranking';
+      if (t.indexOf('100') >= 0 || t.indexOf('배분') >= 0) return 'points100';
+      if (t.indexOf('사분면') >= 0 || t.indexOf('2x2') >= 0 || t.indexOf('2×2') >= 0 || t.indexOf('매트릭스') >= 0) return 'matrix2x2';
+      if (t.indexOf('투표') >= 0 || t.indexOf('객관식') >= 0 || t.indexOf('poll') >= 0) return 'poll';
+      if (t.indexOf('자유') >= 0 || t.indexOf('의견') >= 0 || t.indexOf('q&a') >= 0 || t.indexOf('qa') >= 0 || t.indexOf('open') >= 0) return 'open';
+      return '';
+    }
+
+    var SHEET_HEADER_ALIASES = {
+      set: ['세트', '세트이름', '세트명', '묶음', 'set'],
+      order: ['순서', '번호', 'order', 'no'],
+      type: ['유형', '활동', '활동유형', 'type'],
+      question: ['질문', '문항', 'question'],
+      options: ['보기', '선택지', '항목', 'options'],
+      answer: ['정답', '정답번호', 'answer'],
+      words: ['단어수', '최대단어수'],
+      scaleMin: ['척도낮음', '낮은쪽', '척도1'],
+      scaleMax: ['척도높음', '높은쪽', '척도5'],
+      matrixX: ['x축', 'x'],
+      matrixY: ['y축', 'y'],
+      hide: ['결과가리기', '가리기', '결과숨김']
+    };
+
+    // 표 → 질문 세트 목록 [{ name, slides, skipped }]
+    function rowsToSets(rows) {
+      var hIdx = -1;
+      for (var i = 0; i < Math.min(rows.length, 10); i++) {
+        var normed = rows[i].map(sheetNorm);
+        if (normed.indexOf('질문') >= 0 || normed.indexOf('question') >= 0) { hIdx = i; break; }
+      }
+      if (hIdx < 0) throw new Error('머리줄(질문 · 유형 …)을 찾지 못했습니다. 첫 줄에 "세트, 순서, 유형, 질문, 보기 …" 머리줄이 있어야 합니다.');
+      var head = rows[hIdx].map(sheetNorm);
+      var col = {};
+      Object.keys(SHEET_HEADER_ALIASES).forEach(function (k) {
+        col[k] = -1;
+        SHEET_HEADER_ALIASES[k].some(function (a) { var at = head.indexOf(sheetNorm(a)); if (at >= 0) { col[k] = at; return true; } return false; });
+      });
+      function g(r, k) { return col[k] >= 0 ? String(r[col[k]] == null ? '' : r[col[k]]).trim() : ''; }
+
+      var setMap = {}, order = [];
+      rows.slice(hIdx + 1).forEach(function (r, ri) {
+        var q = g(r, 'question');
+        var typeRaw = g(r, 'type');
+        if (!q && !typeRaw) return;
+        var name = g(r, 'set') || '시트 질문';
+        if (!setMap[name]) { setMap[name] = { name: name, items: [], skipped: 0 }; order.push(name); }
+        var type = sheetTypeOf(typeRaw) || (typeRaw ? '' : 'wordcloud');
+        if (!type) { setMap[name].skipped++; return; }
+        var s = createSlide(type);
+        if (q) s.question = q;
+        var opts = g(r, 'options').split(/\s*\|\s*|\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+        if (['poll', 'ranking', 'points100', 'quiz'].indexOf(type) >= 0 && opts.length >= 2) {
+          s.options = opts.slice(0, 10);
+          s.votes = s.options.map(function () { return 0; });
+        }
+        if (type === 'quiz') {
+          var ans = parseInt(g(r, 'answer'), 10);
+          if (ans >= 1 && ans <= s.options.length) s.correctIndex = ans - 1;
+        }
+        var wc = parseInt(g(r, 'words'), 10);
+        if (type === 'wordcloud' && wc >= 1) s.wcMaxWords = Math.min(3, wc);
+        if (g(r, 'scaleMin')) s.scaleMin = g(r, 'scaleMin');
+        if (g(r, 'scaleMax')) s.scaleMax = g(r, 'scaleMax');
+        if (g(r, 'matrixX')) s.matrixX = g(r, 'matrixX');
+        if (g(r, 'matrixY')) s.matrixY = g(r, 'matrixY');
+        var hide = sheetNorm(g(r, 'hide'));
+        s.hideResults = ['o', 'ㅇ', '예', '네', 'y', 'yes', 'true', '1', '✓', 'v', '가림', '가리기'].indexOf(hide) >= 0;
+        var ord = parseFloat(g(r, 'order'));
+        setMap[name].items.push({ ord: isNaN(ord) ? 1e9 + ri : ord, ri: ri, slide: s });
+      });
+      return order.map(function (n) {
+        var it = setMap[n];
+        it.items.sort(function (a, b) { return a.ord - b.ord || a.ri - b.ri; });
+        return { name: n, slides: it.items.map(function (x) { return x.slide; }), skipped: it.skipped };
+      }).filter(function (st) { return st.slides.length; });
+    }
+
+    // 시트 링크 → 읽기 주소
+    function sheetCsvUrl(raw) {
+      var u = String(raw || '').trim();
+      if (!u) return '';
+      if (/^https:\/\/docs\.google\.com\/spreadsheets\/d\/e\/[\w-]+\/pub/.test(u)) {
+        if (/output=csv/.test(u)) return u;
+        var pgid = (u.match(/[?&#]gid=(\d+)/) || [])[1];
+        return u.replace(/[?#].*$/, '').replace(/\/pubhtml$/, '/pub') + '?output=csv' + (pgid ? '&gid=' + pgid + '&single=true' : '');
+      }
+      var m = u.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]{20,})/);
+      if (!m) return '';
+      var gid = (u.match(/[?&#]gid=(\d+)/) || [])[1];
+      return 'https://docs.google.com/spreadsheets/d/' + m[1] + '/gviz/tq?tqx=out:csv&headers=1' + (gid ? '&gid=' + gid : '');
+    }
+
+    function sheetStatus(msg, ok) {
+      var b = el('sheetStatus');
+      b.style.display = msg ? 'block' : 'none';
+      b.className = 'tm-sheet-status ' + (ok ? 'ok' : 'err');
+      b.innerHTML = msg || '';
+    }
+
+    function renderSheetSets() {
+      var box = el('sheetSetList');
+      if (!sheetSets.length) { box.innerHTML = ''; return; }
+      box.innerHTML = sheetSets.map(function (st, i) {
+        var kinds = {};
+        st.slides.forEach(function (s) { kinds[SHEET_TYPE_NAMES[s.type]] = true; });
+        return '<div class="tm-sheet-set">' +
+          '<div class="tm-sheet-set-info"><b>' + esc(st.name) + '</b><span>질문 ' + st.slides.length + '개 · ' + esc(Object.keys(kinds).join(', ')) +
+          (st.skipped ? ' · 유형을 몰라 뺀 줄 ' + st.skipped + '개' : '') + '</span>' +
+          '<em>' + esc(st.slides[0].question) + '</em></div>' +
+          '<div class="tm-sheet-set-btns"><button type="button" class="tm-btn tm-btn-primary tm-btn-xs" data-sheet-use="' + i + '">이 세트로 수업</button>' +
+          '<button type="button" class="tm-btn tm-btn-outline tm-btn-xs" data-sheet-add="' + i + '">뒤에 덧붙이기</button></div></div>';
+      }).join('');
+      box.querySelectorAll('[data-sheet-use]').forEach(function (b) {
+        b.addEventListener('click', function () { useSheetSet(parseInt(b.getAttribute('data-sheet-use'), 10), false); });
+      });
+      box.querySelectorAll('[data-sheet-add]').forEach(function (b) {
+        b.addEventListener('click', function () { useSheetSet(parseInt(b.getAttribute('data-sheet-add'), 10), true); });
+      });
+    }
+
+    function hasAnyResponses() {
+      return state.slides.some(function (s) {
+        return Object.keys(s.words || {}).length || (s.votes || []).some(function (v) { return v > 0; }) ||
+          (s.scales || []).length || (s.rankings || []).length || (s.pointsList || []).length ||
+          (s.matrixPoints || []).length || (s.opens || []).length;
+      });
+    }
+
+    function useSheetSet(i, append) {
+      var st = sheetSets[i];
+      if (!st) return;
+      var fresh = JSON.parse(JSON.stringify(st.slides)).map(function (s) { s.id = uid(); return s; });
+      if (append) {
+        state.slides = state.slides.concat(fresh);
+        state.activeIndex = state.slides.length - fresh.length;
+      } else {
+        if (hasAnyResponses() && !confirm('지금 화면의 질문과 학생 응답이 "' + st.name + '" 세트로 바뀝니다.\n응답을 남기려면 먼저 [더보기 → 엑셀(CSV)이나 백업(.json)]으로 저장하세요.\n계속할까요?')) return;
+        state.slides = fresh;
+        state.activeIndex = 0;
+      }
+      persist(); renderAll(); broadcastConfig();
+      el('sheetModal').classList.remove('show');
+      showToast('"' + st.name + '" 질문 ' + fresh.length + '개를 ' + (append ? '뒤에 덧붙였습니다.' : '불러왔습니다.'));
+    }
+
+    function loadSheetText(text, srcLabel) {
+      try {
+        sheetSets = rowsToSets(parseDelimited(text));
+        if (!sheetSets.length) throw new Error('읽을 질문 줄이 없습니다. 머리줄 아래에 질문을 적었는지 확인하세요.');
+        var total = sheetSets.reduce(function (a, b) { return a + b.slides.length; }, 0);
+        sheetStatus(srcLabel + '에서 세트 ' + sheetSets.length + '개, 질문 ' + total + '개를 읽었습니다. 쓸 세트를 고르세요.', true);
+      } catch (e) {
+        sheetSets = [];
+        sheetStatus(esc(e.message || '시트 내용을 읽지 못했습니다.'), false);
+      }
+      renderSheetSets();
+    }
+
+    function loadSheetFromUrl() {
+      var raw = el('sheetUrlInput').value.trim();
+      var url = sheetCsvUrl(raw);
+      if (!url) { sheetStatus('구글 시트 주소(https://docs.google.com/spreadsheets/...)를 넣어 주세요.', false); return; }
+      try { localStorage.setItem(SHEET_URL_KEY, raw); } catch (e) {}
+      sheetStatus('시트를 읽는 중입니다…', true);
+      fetch(url, { credentials: 'omit', cache: 'no-store' }).then(function (res) {
+        if (!res.ok) throw new Error('http');
+        return res.text();
+      }).then(function (text) {
+        if (/^\s*</.test(text)) throw new Error('html');
+        loadSheetText(text, '시트');
+      }).catch(function () {
+        sheetSets = []; renderSheetSets();
+        sheetStatus('시트를 읽지 못했습니다. ① 공유가 <b>링크가 있는 모든 사용자 · 뷰어</b>인지 ② 주소가 맞는지 확인하세요. 학교 계정이라 바깥 공유가 막혀 있으면 아래 <b>[붙여넣기]</b>를 쓰세요.', false);
+      });
+    }
+
+    function sheetCell(v) {
+      v = String(v == null ? '' : v);
+      return /[\t\n"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    }
+    function slidesToRows(slides, setName) {
+      return slides.map(function (s, i) {
+        var hasOpts = ['poll', 'ranking', 'points100', 'quiz'].indexOf(s.type) >= 0;
+        return [setName, i + 1, SHEET_TYPE_NAMES[s.type] || s.type, s.question,
+          hasOpts ? (s.options || []).join(' | ') : '',
+          s.type === 'quiz' ? (s.correctIndex || 0) + 1 : '',
+          s.type === 'wordcloud' ? (s.wcMaxWords || 3) : '',
+          s.type === 'scale' ? s.scaleMin : '', s.type === 'scale' ? s.scaleMax : '',
+          s.type === 'matrix2x2' ? s.matrixX : '', s.type === 'matrix2x2' ? s.matrixY : '',
+          s.hideResults ? 'O' : ''];
+      });
+    }
+    function rowsToTsv(rows) { return rows.map(function (r) { return r.map(sheetCell).join('\t'); }).join('\n'); }
+
+    function copyText(text, okMsg) {
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); showToast(okMsg); } catch (e) { showToast('복사하지 못했습니다. 브라우저 권한을 확인하세요.'); }
+        document.body.removeChild(ta);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { showToast(okMsg); }, fallback);
+      else fallback();
+    }
+
+    function sheetTemplateRows() {
+      var ex = [
+        ['3단원 복습', 1, '워드클라우드', '오늘 배운 내용 중 가장 기억에 남는 단어는?', '', '', 3, '', '', '', '', ''],
+        ['3단원 복습', 2, '퀴즈', '조건부확률 P(B|A)를 구하는 식은?', 'P(A∩B) / P(A) | P(A∪B) / P(B) | P(A) × P(B) | P(A) + P(B)', 1, '', '', '', '', '', 'O'],
+        ['3단원 복습', 3, '척도', '오늘 수업은 얼마나 이해되었나요?', '', '', '', '전혀 모르겠다 (1)', '완벽히 이해했다 (5)', '', '', ''],
+        ['3단원 복습', 4, '자유의견', '더 궁금한 점을 남겨 주세요.', '', '', '', '', '', '', '', '']
+      ];
+      return [SHEET_COLS].concat(ex);
+    }
+
+    function openSheetBox() {
+      try { var savedUrl = localStorage.getItem(SHEET_URL_KEY); if (savedUrl && !el('sheetUrlInput').value) el('sheetUrlInput').value = savedUrl; } catch (e) {}
+      openModal('sheetModal');
+    }
+    el('openSheetBoxBtn').addEventListener('click', openSheetBox);
+    el('sideSheetBoxBtn').addEventListener('click', openSheetBox);
+    el('sheetLoadBtn').addEventListener('click', loadSheetFromUrl);
+    el('sheetUrlInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') loadSheetFromUrl(); });
+    el('sheetPasteBtn').addEventListener('click', function () {
+      var t = el('sheetPasteInput').value;
+      if (!t.trim()) { sheetStatus('붙여넣은 내용이 없습니다.', false); return; }
+      loadSheetText(t, '붙여넣은 내용');
+    });
+    el('sheetCopyTemplateBtn').addEventListener('click', function () {
+      copyText(rowsToTsv(sheetTemplateRows()), '양식과 예시 4줄을 복사했습니다. 시트 A1 칸에 붙여넣기(Ctrl+V) 하세요.');
+    });
+    el('sheetCopyCurrentBtn').addEventListener('click', function () {
+      var d = new Date();
+      var name = prompt('시트에 저장할 세트 이름을 적어 주세요.', '내 질문 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일');
+      if (name === null) return;
+      name = name.trim() || '내 질문';
+      copyText(rowsToTsv(slidesToRows(state.slides, name)), '질문 ' + state.slides.length + '개를 복사했습니다. 시트 마지막 줄 아래 A열 칸에 붙여넣기(Ctrl+V) 하세요.');
+    });
+    el('sheetHelpBtn').addEventListener('click', function () {
+      el('sheetModal').classList.remove('show');
+      openModal('manualModal');
+      var sec = el('mSecSheet');
+      if (sec) setTimeout(function () { sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
+    });
+
     // 더보기 드롭다운 메뉴
     var moreBtn = el('moreMenuBtn');
     var morePanel = el('moreMenuPanel');
