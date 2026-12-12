@@ -1483,7 +1483,10 @@
         if (!type) { setMap[name].skipped++; return; }
         var s = createSlide(type);
         if (q) s.question = q;
-        var opts = g(r, 'options').split(/\s*\|\s*|\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+        var optRaw = g(r, 'options');
+        // " | "(띄어쓴 막대)로 먼저 나눔 → P(B|A)처럼 붙여 쓴 막대는 보기 안의 글자로 남김. 띄어쓴 막대가 없으면 모든 막대·줄바꿈으로 나눔
+        var opts = optRaw.split(/\s+\|\s*|\s*\|\s+|\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+        if (opts.length < 2) opts = optRaw.split(/\s*\|\s*|\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
         if (['poll', 'ranking', 'points100', 'quiz'].indexOf(type) >= 0 && opts.length >= 2) {
           s.options = opts.slice(0, 10);
           s.votes = s.options.map(function () { return 0; });
@@ -1639,20 +1642,120 @@
       else fallback();
     }
 
-    function sheetTemplateRows() {
-      var ex = [
-        ['3단원 복습', 1, '워드클라우드', '오늘 배운 내용 중 가장 기억에 남는 단어는?', '', '', 3, '', '', '', '', ''],
-        ['3단원 복습', 2, '퀴즈', '조건부확률 P(B|A)를 구하는 식은?', 'P(A∩B) / P(A) | P(A∪B) / P(B) | P(A) × P(B) | P(A) + P(B)', 1, '', '', '', '', '', 'O'],
-        ['3단원 복습', 3, '척도', '오늘 수업은 얼마나 이해되었나요?', '', '', '', '전혀 모르겠다 (1)', '완벽히 이해했다 (5)', '', '', ''],
-        ['3단원 복습', 4, '자유의견', '더 궁금한 점을 남겨 주세요.', '', '', '', '', '', '', '', '']
-      ];
-      return [SHEET_COLS].concat(ex);
+    var SHEET_SAMPLE_ROWS = [
+      ['예시: 4단원 확률 복습', 1, '워드클라우드', '조건부확률 하면 떠오르는 단어는?', '', '', 3, '', '', '', '', ''],
+      ['예시: 4단원 확률 복습', 2, '퀴즈', '조건부확률 P(B|A)를 구하는 식은?', 'P(A∩B) / P(A) | P(A∪B) / P(B) | P(A) × P(B) | P(A) + P(B)', 1, '', '', '', '', '', 'O'],
+      ['예시: 4단원 확률 복습', 3, '퀴즈', '주사위 1개를 던져 짝수가 나왔을 때, 그 수가 4 이상일 확률은?', '1/6 | 1/3 | 1/2 | 2/3', 4, '', '', '', '', '', 'O'],
+      ['예시: 4단원 확률 복습', 4, '척도', '오늘 수업은 얼마나 이해되었나요?', '', '', '', '전혀 모르겠다 (1)', '완벽히 이해했다 (5)', '', '', ''],
+      ['예시: 4단원 확률 복습', 5, '자유의견', '아직 헷갈리는 점을 남겨 주세요.', '', '', '', '', '', '', '', ''],
+      ['예시: 학급 회의', 1, '투표', '체육대회 반티 색으로 좋은 것은?', '하늘색 | 연두색 | 검정 | 주황', '', '', '', '', '', '', ''],
+      ['예시: 학급 회의', 2, '순위', '학급 행사로 하고 싶은 순서대로 놓아 보세요.', '영화 보기 | 보드게임 | 운동장 놀이 | 간식 파티', '', '', '', '', '', '', ''],
+      ['예시: 학급 회의', 3, '100점배분', '학급 예산 100점을 나눠 보세요.', '간식 | 꾸미기 | 행사 상품 | 비상금', '', '', '', '', '', '', ''],
+      ['예시: 학급 회의', 4, '사분면', '우리 반 고민을 중요도와 시급성으로 놓아 보세요.', '', '', '', '', '', '중요도', '시급성', '']
+    ];
+    function sheetTemplateRows() { return [SHEET_COLS].concat(SHEET_SAMPLE_ROWS); }
+
+    function csvCell(v) {
+      v = String(v == null ? '' : v);
+      return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    }
+    function rowsToCsv(rows) { return rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n'); }
+
+    function downloadSampleCsv() {
+      var blob = new Blob(['\ufeff' + rowsToCsv(sheetTemplateRows())], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = '멘티통_질문함_샘플양식.csv';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
+      showToast('샘플 양식 파일을 받았습니다. 구글 시트 [파일 → 가져오기]로 여세요.');
+    }
+
+    function renderSampleTable() {
+      var t = el('sheetSampleTable');
+      if (!t || t.getAttribute('data-done')) return;
+      var rows = sheetTemplateRows();
+      t.innerHTML = '<thead><tr>' + rows[0].map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        rows.slice(1).map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody>';
+      t.setAttribute('data-done', '1');
+    }
+    renderSampleTable();
+
+    function aiPromptMode() {
+      var r = document.querySelector('input[name="aiPromptMode"]:checked');
+      return r ? r.value : 'sheet';
+    }
+    function aiVal(id, def) { var e = el(id); var v = e ? e.value.trim() : ''; return v || def; }
+    function buildAiPrompt() {
+      var mode = aiPromptMode();
+      var link = (el('sheetUrlInput') && el('sheetUrlInput').value.trim()) || '(질문함 시트 링크를 여기에 붙여넣기)';
+      var extra = aiVal('aiExtra', '');
+      var L = [];
+      if (mode === 'sheet') {
+        L.push('아래 구글 시트에 멘티통 질문 세트를 추가해 줘.');
+        L.push('시트 링크: ' + link);
+      } else {
+        L.push('멘티통(실시간 수업 질문 도구)에 불러올 질문 세트를 아래 양식의 CSV로 만들어 줘.');
+      }
+      L.push('');
+      L.push('■ 만들 세트');
+      L.push('- 세트 이름: ' + aiVal('aiSetName', '새 질문 세트'));
+      L.push('- 대상: ' + aiVal('aiTarget', '(학년 · 과목)'));
+      L.push('- 다룰 내용: ' + aiVal('aiTopic', '(단원 · 개념)'));
+      L.push('- 문항 구성: ' + aiVal('aiMix', '퀴즈 3개, 자유의견 1개'));
+      if (extra) L.push('- 더 부탁할 점: ' + extra);
+      L.push('');
+      L.push('■ 꼭 지킬 양식');
+      var n = 1;
+      if (mode === 'sheet') {
+        L.push((n++) + '. 1행 머리줄은 그대로 두고, 마지막 줄 아래부터 한 문항에 한 줄씩 적는다. 머리줄이 없으면 1행에 먼저 머리줄을 적는다.');
+      } else {
+        L.push((n++) + '. 첫 줄은 머리줄, 그다음부터 한 문항에 한 줄씩 적는다.');
+      }
+      L.push((n++) + '. 열 순서(12칸): ' + SHEET_COLS.join(' | '));
+      L.push((n++) + '. 세트 칸에는 모든 줄에 같은 세트 이름을, 순서 칸에는 1부터 차례 번호를 적는다.');
+      L.push((n++) + '. 유형은 다음 8가지 중 하나만 그대로 쓴다: 워드클라우드, 투표, 척도, 순위, 100점배분, 사분면, 퀴즈, 자유의견');
+      L.push((n++) + '. 보기는 투표·순위·100점배분·퀴즈에만, 2~6개를 한 칸에 " | "(앞뒤 띄어쓴 세로 막대)로 나눠 적는다. 보기 안의 P(B|A) 같은 막대는 띄어쓰기 없이 붙여 쓴다.');
+      L.push((n++) + '. 정답은 퀴즈에만, 정답 보기의 번호(1부터)를 숫자로 적는다. 정답 위치는 문항마다 섞는다.');
+      L.push((n++) + '. 단어수는 워드클라우드에만 1~3, 척도낮음·척도높음은 척도에만, X축·Y축은 사분면에만 적는다.');
+      L.push((n++) + '. 퀴즈는 결과가리기 칸에 O를 적는다. 해당 없는 칸은 비워 둔다.');
+      L.push((n++) + '. 질문과 보기는 학생 휴대폰에서 읽기 좋게 짧게 쓴다. 수식은 P(A∩B), x², 1/2처럼 글자로 쓴다.');
+      L.push((n++) + '. 학생 이름 같은 개인정보는 넣지 않는다.');
+      if (mode === 'csv') {
+        L.push((n++) + '. 결과는 설명 없이 CSV 한 덩어리로 코드 블록 안에 보여 줘. 쉼표가 들어가는 칸은 큰따옴표로 감싼다.');
+      } else {
+        L.push((n++) + '. 다 넣은 뒤 몇 행부터 몇 행까지, 몇 문항을 넣었는지 알려 줘.');
+      }
+      L.push('');
+      L.push('■ 예시 (CSV 모양: 머리줄 + 퀴즈 한 줄)');
+      L.push(rowsToCsv([SHEET_COLS, SHEET_SAMPLE_ROWS[1]]));
+      return L.join('\n');
+    }
+    function refreshAiPrompt() {
+      var out = el('aiPromptOut');
+      if (out) out.value = buildAiPrompt();
+      var hint = el('aiPromptHint');
+      if (hint) hint.innerHTML = aiPromptMode() === 'sheet'
+        ? '복사해서 구글 시트가 연결된 비서 AI에게 보내세요. 시트 링크는 1번 칸에 넣은 주소가 자동으로 들어갑니다. 아래 글을 직접 고쳐도 됩니다.'
+        : 'AI가 준 CSV는 코드 블록의 [복사]로 가져와 위 <b>[붙여넣기]</b> 칸에 넣으면 바로 세트가 됩니다. 아래 글을 직접 고쳐도 됩니다.';
     }
 
     function openSheetBox() {
       try { var savedUrl = localStorage.getItem(SHEET_URL_KEY); if (savedUrl && !el('sheetUrlInput').value) el('sheetUrlInput').value = savedUrl; } catch (e) {}
+      refreshAiPrompt();
       openModal('sheetModal');
     }
+    ['aiSetName', 'aiTarget', 'aiTopic', 'aiMix', 'aiExtra', 'sheetUrlInput'].forEach(function (id) {
+      var e = el(id); if (e) e.addEventListener('input', refreshAiPrompt);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="aiPromptMode"]'), function (r) { r.addEventListener('change', refreshAiPrompt); });
+    el('aiPromptCopyBtn').addEventListener('click', function () {
+      copyText(el('aiPromptOut').value, '프롬프트를 복사했습니다. 비서 AI 대화창에 붙여넣기(Ctrl+V) 하세요.');
+    });
+    el('sheetSampleDownloadBtn').addEventListener('click', downloadSampleCsv);
+    el('sheetSampleTryBtn').addEventListener('click', function () {
+      loadSheetText(rowsToTsv(sheetTemplateRows()), '샘플 양식');
+    });
     el('openSheetBoxBtn').addEventListener('click', openSheetBox);
     el('sideSheetBoxBtn').addEventListener('click', openSheetBox);
     el('sheetLoadBtn').addEventListener('click', loadSheetFromUrl);
@@ -1663,7 +1766,7 @@
       loadSheetText(t, '붙여넣은 내용');
     });
     el('sheetCopyTemplateBtn').addEventListener('click', function () {
-      copyText(rowsToTsv(sheetTemplateRows()), '양식과 예시 4줄을 복사했습니다. 시트 A1 칸에 붙여넣기(Ctrl+V) 하세요.');
+      copyText(rowsToTsv(sheetTemplateRows()), '양식과 예시 ' + SHEET_SAMPLE_ROWS.length + '줄을 복사했습니다. 시트 A1 칸에 붙여넣기(Ctrl+V) 하세요.');
     });
     el('sheetCopyCurrentBtn').addEventListener('click', function () {
       var d = new Date();

@@ -722,3 +722,17 @@ body.is-present .tm-present-bar {
 .tm-prompt-box { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 10px 14px; font-size: 0.86rem; line-height: 1.6; white-space: pre-wrap; }
 .tm-btn-primary.tm-btn-xs { background: var(--primary); color: #fff; border-color: var(--primary); }
 .tm-btn-primary.tm-btn-xs:hover { background: #4338ca; }
+
+/* AI 프롬프트 만들기 · 샘플 양식 */
+.tm-ai-mode { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 8px; font-size: 0.9rem; }
+.tm-ai-mode label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.tm-ai-mode small { color: #64748b; }
+.tm-ai-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-bottom: 8px; }
+.tm-ai-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 0.8rem; font-weight: 600; color: #475569; }
+.tm-ai-grid .tm-ai-wide { grid-column: 1 / -1; }
+.tm-ai-out { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8rem; line-height: 1.5; min-height: 180px; background: #f8fafc; }
+.tm-prompt-label { margin: 10px 0 4px; font-size: 0.84rem; font-weight: 700; color: #334155; }
+.tm-mcard-1col > span + .tm-prompt-label { margin-top: 10px; }
+.tm-sheet-sample { font-size: 0.75rem; }
+.tm-sheet-sample td, .tm-sheet-sample th { white-space: nowrap; }
+@media (max-width: 640px) { .tm-ai-grid { grid-template-columns: 1fr; } }

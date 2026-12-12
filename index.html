@@ -306,7 +306,31 @@
             <button type="button" class="tm-btn tm-btn-outline" id="sheetCopyCurrentBtn">⬆️ 지금 질문을 시트 줄로 복사</button>
             <button type="button" class="tm-btn tm-btn-outline" id="sheetHelpBtn">❓ 설명서 보기</button>
           </div>
-          <p class="tm-mini-hint">복사한 뒤 시트의 빈 칸(A1 또는 마지막 줄 아래)을 누르고 붙여넣기(Ctrl+V) 하면 칸에 맞게 들어갑니다. 지금 질문을 복사하면 질문만 들어가고 학생 응답은 빠집니다.</p>
+          <div class="tm-sheet-tools">
+            <button type="button" class="tm-btn tm-btn-outline" id="sheetSampleDownloadBtn">📥 샘플 양식 파일(.csv) 받기</button>
+            <button type="button" class="tm-btn tm-btn-outline" id="sheetSampleTryBtn">👀 샘플 바로 불러와 보기</button>
+          </div>
+          <p class="tm-mini-hint">복사한 뒤 시트의 빈 칸(A1 또는 마지막 줄 아래)을 누르고 붙여넣기(Ctrl+V) 하면 칸에 맞게 들어갑니다. 샘플에는 8가지 유형이 한 줄씩 들어 있습니다. CSV 파일은 구글 시트 [파일 → 가져오기]로 열 수 있습니다. 지금 질문을 복사하면 질문만 들어가고 학생 응답은 빠집니다.</p>
+        </div>
+
+        <div class="tm-sheet-step">
+          <div class="tm-sheet-step-h"><span>3</span>비서 AI에게 보낼 프롬프트 만들기</div>
+          <div class="tm-ai-mode">
+            <label><input type="radio" name="aiPromptMode" value="sheet" checked> 시트에 직접 써 넣기 <small>(구글 시트가 연결된 Claude 등)</small></label>
+            <label><input type="radio" name="aiPromptMode" value="csv"> 표(CSV)로 받아서 붙여넣기 <small>(코덱스·챗GPT·제미나이 등)</small></label>
+          </div>
+          <div class="tm-ai-grid">
+            <label>세트 이름<input type="text" id="aiSetName" class="tm-input" value="4단원 확률 복습"></label>
+            <label>대상<input type="text" id="aiTarget" class="tm-input" value="고2 확률과 통계"></label>
+            <label class="tm-ai-wide">다룰 내용<input type="text" id="aiTopic" class="tm-input" value="조건부확률, 사건의 독립과 종속"></label>
+            <label class="tm-ai-wide">문항 구성<input type="text" id="aiMix" class="tm-input" value="워드클라우드 1개, 퀴즈 3개, 척도 1개, 자유의견 1개"></label>
+            <label class="tm-ai-wide">더 부탁할 점 (선택)<input type="text" id="aiExtra" class="tm-input" placeholder="예: 퀴즈 오답 보기는 학생들이 자주 하는 실수로"></label>
+          </div>
+          <textarea id="aiPromptOut" class="tm-input tm-textarea tm-ai-out" rows="9" spellcheck="false"></textarea>
+          <div class="tm-sheet-tools">
+            <button type="button" class="tm-btn tm-btn-primary" id="aiPromptCopyBtn">📋 프롬프트 복사</button>
+          </div>
+          <p class="tm-mini-hint" id="aiPromptHint">위 칸을 바꾸면 프롬프트가 바로 바뀝니다. 아래 글을 직접 고쳐도 됩니다. 시트 링크는 1번 칸에 넣은 주소가 자동으로 들어갑니다.</p>
         </div>
       </div>
     </div>
@@ -502,10 +526,27 @@
             <div class="tm-mcard-1col"><b>① 질문함 시트 만들기 (처음 한 번)</b><span>구글 시트를 새로 만들고(예: 이름 <b>멘티통 질문함</b>), 멘티통 <b>[📋 시트 질문함 → 📄 빈 양식 + 예시 복사]</b>를 누른 뒤 시트 A1 칸에 붙여넣기(Ctrl+V) 합니다. 학생 이름이 든 T-ong 기록 시트에는 넣지 말고, 질문만 담는 시트를 따로 쓰세요.</span></div>
             <div class="tm-mcard-1col"><b>② 공유를 "링크가 있는 모든 사용자 · 뷰어"로</b><span>시트 오른쪽 위 [공유] → 일반 액세스를 <b>링크가 있는 모든 사용자 · 뷰어</b>로 바꿉니다. 멘티통은 로그인 없이 이 링크로 읽기만 합니다. 학교 계정이라 바깥 공유가 막혀 있으면, 시트 칸을 복사해 질문함의 <b>[붙여넣기]</b> 칸에 넣어도 똑같이 불러옵니다.</span></div>
             <div class="tm-mcard-1col"><b>③ 비서 AI(Claude)·코덱스에게 질문 넣기 부탁</b><span>구글 시트가 연결된 비서 AI에게 시트 링크와 함께 아래처럼 부탁하면, AI가 양식에 맞춰 줄을 직접 써 넣습니다. 시트 연결이 없는 코덱스라면 "이 양식의 CSV로 만들어 줘"라고 부탁한 뒤 결과를 복사해 시트나 [붙여넣기] 칸에 넣으세요.</span>
-              <div class="tm-prompt-box">멘티통 질문함 시트(링크)의 마지막 줄 아래에 '4단원 확률 복습' 세트를 넣어 줘.
-퀴즈 3개, 워드클라우드 1개, 자유의견 1개. 양식 열(세트·순서·유형·질문·보기·정답 …)을 지키고,
-보기는 | 로 나누고 정답은 번호로, 퀴즈는 결과가리기에 O를 적어 줘.</div>
+              <span>프롬프트는 <b>[📋 시트 질문함 → 3. 비서 AI에게 보낼 프롬프트 만들기]</b>에서 세트 이름·대상·내용·문항 구성만 바꾸면 자동으로 만들어지고, [📋 프롬프트 복사]로 바로 가져갈 수 있습니다. 아래는 그 프롬프트의 모양입니다.</span>
+              <div class="tm-prompt-label">🅰 시트에 직접 써 넣기 (구글 시트가 연결된 비서 AI)</div>
+              <div class="tm-prompt-box">아래 구글 시트에 멘티통 질문 세트를 추가해 줘.
+시트 링크: (질문함 시트 링크)
+
+■ 만들 세트
+- 세트 이름: 4단원 확률 복습
+- 대상: 고2 확률과 통계
+- 다룰 내용: 조건부확률, 사건의 독립과 종속
+- 문항 구성: 워드클라우드 1개, 퀴즈 3개, 척도 1개, 자유의견 1개
+
+■ 꼭 지킬 양식
+1. 1행 머리줄은 그대로 두고, 마지막 줄 아래부터 한 문항에 한 줄씩 적는다.
+2. 열 순서: 세트 | 순서 | 유형 | 질문 | 보기 | 정답 | 단어수 | 척도낮음 | 척도높음 | X축 | Y축 | 결과가리기
+… (유형 이름, 보기 나누기, 정답 번호 규칙이 이어집니다)</div>
+              <div class="tm-prompt-label">🅱 표(CSV)로 받아서 붙여넣기 (시트 연결이 없는 AI)</div>
+              <div class="tm-prompt-box">(🅰와 같은 내용) … 결과는 머리줄을 포함한 CSV 한 덩어리로 코드 블록 안에 보여 줘.
+쉼표가 들어가는 칸은 큰따옴표로 감싸 줘.</div>
+              <span>🅱로 받은 CSV는 코드 블록의 [복사] 버튼으로 복사해 시트 질문함의 <b>[붙여넣기]</b> 칸에 넣으면 바로 세트가 됩니다. 계속 보관하려면 불러온 뒤 <b>[⬆️ 지금 질문을 시트 줄로 복사]</b>로 시트에 옮겨 두세요.</span>
             </div>
+            <div class="tm-mcard-1col"><b>💡 AI에게 부탁할 때 잘 되는 요령</b><span>· 세트 이름은 "단원 + 목적"으로 짓기 (예: 4단원 확률 복습, 2학기 학급회의) → 시트에서 찾기 쉽습니다.<br>· 문항 구성을 숫자로 정해 주기 (퀴즈 3개처럼) → 원하는 길이로 나옵니다.<br>· 퀴즈는 결과가리기 O로 두고, 다 낸 뒤 [결과 공개]로 함께 확인하면 정답 맞히기 수업이 됩니다.<br>· AI가 만든 줄은 불러오기 전에 시트에서 한 번 읽어 보세요. 수식·정답 번호가 틀릴 수 있습니다.<br>· 학생 이름 같은 개인정보는 프롬프트와 시트에 넣지 마세요.</span></div>
             <div class="tm-mcard-1col"><b>④ 멘티통에서 불러오기</b><span>왼쪽 <b>[📋 시트 질문함]</b>(또는 더보기 ▾) → 시트 링크 붙여넣기 → <b>[불러오기]</b> → 원하는 세트의 <b>[이 세트로 수업]</b>. 지금 질문 뒤에 이어 붙이려면 <b>[뒤에 덧붙이기]</b>. 시트를 고친 뒤에는 [불러오기]를 다시 누르면 새 내용이 들어옵니다.</span></div>
             <div class="tm-mcard-1col"><b>⑤ 수업에서 만든 질문을 시트에 보관</b><span><b>[⬆️ 지금 질문을 시트 줄로 복사]</b> → 세트 이름 입력 → 시트 마지막 줄 아래 A열 칸에 붙여넣기. 질문만 들어가고 학생 응답은 빠지므로 다음 해에도 그대로 다시 쓸 수 있습니다.</span></div>
           </div>
@@ -527,6 +568,12 @@
                 <tr><td>결과가리기</td><td>O를 적으면 TV 화면 결과를 가린 채 시작합니다.</td><td>O</td></tr>
               </tbody>
             </table>
+          </div>
+
+          <h4>샘플 양식 (8가지 유형 한 줄씩)</h4>
+          <p class="tm-mini-hint">시트 질문함의 <b>[📄 빈 양식 + 예시 복사]</b>나 <b>[📥 샘플 양식 파일(.csv) 받기]</b>로 이 표를 그대로 가져갈 수 있고, <b>[👀 샘플 바로 불러와 보기]</b>로 시트 없이 먼저 써 볼 수 있습니다.</p>
+          <div class="tm-sheet-table-wrap">
+            <table class="tm-sheet-table tm-sheet-sample" id="sheetSampleTable"></table>
           </div>
 
           <h4>저장은 어디에 되나요? 구글 로그인이 필요한가요?</h4>
