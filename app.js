@@ -2478,31 +2478,6 @@
     // 구글 로그인 라이브러리를 미리 받아 두어 버튼 클릭 시 팝업이 막히지 않게 함
     setTimeout(function () { ensureGis().catch(function () {}); }, 1500);
 
-    // TEMP: 캡처 검증용 (검수 후 삭제)
-    if (params.get('captureTest') === '1') {
-      setTimeout(function () {
-        try {
-          var b = curBoard();
-          var mn = boardMetrics().min;
-          var pts = [];
-          for (var i = 0; i <= 40; i++) pts.push([0.24 + i * 0.011, 0.30 + Math.sin(i / 3) * 0.05]);
-          b.items.push({ t: 'pen', c: '#e11d48', w: 4 / mn, p: pts });
-          b.items.push({ t: 'stamp', n: 1, x: 0.5, y: 0.46, r: 20 / mn, c: '#e11d48' });
-          b.items.push({ t: 'stamp', n: 2, x: 0.62, y: 0.46, r: 20 / mn, c: '#e11d48' });
-          b.stampNo = 3;
-          updateStampLabel();
-          redrawBoard();
-          captureStageBlob().then(function (blob) {
-            document.title = 'CAP ' + blob.size;
-            var a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = 'tm_capture_test.png';
-            a.click();
-          }).catch(function (e) { document.title = 'CAPERR ' + (e && e.message); });
-        } catch (e) { document.title = 'CAPERR2 ' + e.message; }
-      }, 1200);
-    }
-
     renderQrCodes();
     renderAll();
     startPeerHost();
