@@ -13,7 +13,7 @@
   <div id="teacherView" class="tm-app">
     <header class="tm-header no-print">
       <div class="tm-brand">
-        <button type="button" class="tm-icon-btn" id="toggleSidebarBtn" title="편집 패널 접기/펼치기" aria-label="편집 패널 접기/펼치기">☰</button>
+        <button type="button" class="tm-icon-btn" id="toggleSidebarBtn" title="편집 패널 접기/펼치기 (\)" aria-label="편집 패널 접기/펼치기" aria-expanded="true" aria-controls="tmSidebar"><span class="tm-icon-btn-ico" aria-hidden="true">☰</span><span class="tm-icon-btn-lbl">패널</span></button>
         <span class="tm-logo">M</span>
         <div class="tm-brand-txt">
           <strong class="tm-brand-title">T-ong 멘티미터</strong>
@@ -46,6 +46,7 @@
             <button type="button" class="tm-dd-item" id="exportCsvBtn" role="menuitem">📊 현재 질문 엑셀(CSV)</button>
             <button type="button" class="tm-dd-item" id="exportAllCsvBtn" role="menuitem">📑 전체 질문 엑셀(CSV)</button>
             <button type="button" class="tm-dd-item" id="exportPngBtn" role="menuitem">🖼️ 차트 이미지(PNG) 저장</button>
+            <button type="button" class="tm-dd-item" id="exportDriveBtn" role="menuitem">☁️ 구글 드라이브에 저장</button>
             <div class="tm-dd-sep"></div>
             <div class="tm-dd-group-lbl">수업 준비 · 백업</div>
             <button type="button" class="tm-dd-item" id="openSheetBoxBtn" role="menuitem">📋 구글 시트 질문함 (AI로 질문 넣기)</button>
@@ -144,6 +145,14 @@
           </div>
         </details>
 
+        <!-- 구글 드라이브 저장 -->
+        <div class="tm-drive-save-box">
+          <button type="button" class="tm-btn tm-btn-drive tm-btn-full-sm" id="driveSaveBtn" title="현재 화면(질문·응답 카드 + 펜·스탬프 판서)을 내 구글 드라이브에 저장">
+            <span aria-hidden="true">☁️</span> 구글 드라이브 저장
+          </button>
+          <p class="tm-mini-hint">지금 화면을 이미지(PNG)로, 전체 응답을 JSON으로 내 드라이브 <b>멘티통</b> 폴더에 저장합니다.</p>
+        </div>
+
         <!-- 하단 1줄 참여코드 & 링크 복사 바 -->
         <div class="tm-quick-code-bar">
           <div class="tm-quick-code-info">
@@ -156,6 +165,8 @@
 
       <!-- 오른쪽: 넓고 깔끔한 발표·시각화 스테이지 -->
       <main class="tm-stage" id="tmStage">
+        <button type="button" class="tm-sidebar-fab no-print" id="sidebarFab" title="편집 패널 열기 (\)" aria-label="편집 패널 열기" data-html2canvas-ignore="true">☰ 패널 열기</button>
+
         <div class="tm-stage-top">
           <div class="tm-stage-head">
             <div class="tm-stage-badges">
@@ -213,8 +224,18 @@
         <!-- 하단 핵심 요약 지표 -->
         <section class="tm-summary-strip" id="summaryStrip" aria-label="결과 요약"></section>
 
+        <!-- 판서 도구: 펜 · 스탬프 · 지우개 (+ 선택 모드) -->
+        <div class="tm-board-tools no-print" id="boardTools" role="toolbar" aria-label="판서 도구" data-html2canvas-ignore="true">
+          <button type="button" class="tm-tool-btn active" data-tool="cursor" title="선택 모드 (필기 끄기 · Esc)"><span aria-hidden="true">↖</span>선택</button>
+          <button type="button" class="tm-tool-btn" data-tool="pen" title="펜: 화면 위에 밑줄·동그라미 필기"><span aria-hidden="true">✏️</span>펜</button>
+          <button type="button" class="tm-tool-btn" data-tool="stamp" title="스탬프: 누를 때마다 ①②③ 순서 번호"><span aria-hidden="true">①</span>스탬프<em class="tm-tool-count" id="stampCountLbl">1</em></button>
+          <button type="button" class="tm-tool-btn" data-tool="eraser" title="지우개: 필기·스탬프를 문질러 지우기"><span aria-hidden="true">🧽</span>지우개</button>
+          <button type="button" class="tm-tool-clear" id="boardClearBtn" title="이 질문에 그린 필기·스탬프를 모두 지웁니다">전체 지우기</button>
+        </div>
+        <canvas id="boardCanvas" class="tm-board-canvas" aria-hidden="true"></canvas>
+
         <!-- 전체화면 송출 시 하단 플로팅 제어 바 -->
-        <div class="tm-present-bar" id="presentBar" style="display:none;">
+        <div class="tm-present-bar" id="presentBar" style="display:none;" data-html2canvas-ignore="true">
           <button type="button" class="tm-btn tm-btn-xs" id="presPrevBtn">◀ 이전</button>
           <span id="presSlideText">1 / 1</span>
           <button type="button" class="tm-btn tm-btn-xs" id="presNextBtn">다음 ▶</button>
@@ -585,6 +606,40 @@
           </div>
         </section>
 
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== 새 자유 의견 · Q&A 카톡 말풍선 스포트라이트 ===================== -->
+  <div class="tm-spot" id="openSpotlight" aria-hidden="true" data-html2canvas-ignore="true">
+    <div class="tm-spot-card" role="dialog" aria-live="polite" aria-label="새 의견 도착">
+      <div class="tm-spot-kicker"><span class="tm-spot-dot" aria-hidden="true"></span>새 의견 도착 <em id="spotCount">1건</em></div>
+      <div class="tm-spot-author"><span class="tm-spot-avatar" id="spotAvatar">?</span><b id="spotAuthor">익명</b></div>
+      <div class="tm-spot-bubble"><p class="tm-spot-text" id="spotText"></p></div>
+      <div class="tm-spot-tip">3초 뒤 카드로 정리됩니다 · 눌러서 바로 닫기</div>
+    </div>
+  </div>
+
+  <!-- ===================== 구글 드라이브 저장 모달 ===================== -->
+  <div class="tm-modal" id="driveModal">
+    <div class="tm-modal-card">
+      <div class="tm-modal-head">
+        <h3>☁️ 구글 드라이브에 저장</h3>
+        <button type="button" class="tm-close" data-close="driveModal">&times;</button>
+      </div>
+      <div class="tm-modal-body tm-drive-body">
+        <p class="tm-sheet-lead">지금 화면(질문·응답 카드 + 위에 그린 펜·스탬프 판서)을 <b>이미지 한 장</b>으로, 전체 질문과 응답을 <b>JSON 데이터</b>로 내 구글 드라이브에 저장합니다. 저장 위치는 <b>내 드라이브 › 멘티통</b> 폴더입니다(없으면 자동으로 만듭니다).</p>
+        <div class="tm-drive-acct" id="driveAcctLine">아직 구글 계정에 로그인하지 않았습니다. 저장할 때 한 번만 로그인하면 됩니다.</div>
+        <div class="tm-drive-opts">
+          <label><input type="radio" name="driveFmt" value="png" checked> <span>🖼️ 이미지(PNG)</span> <small>지금 화면 + 판서</small></label>
+          <label><input type="radio" name="driveFmt" value="json"> <span>🗂️ 데이터(JSON)</span> <small>전체 질문·응답</small></label>
+        </div>
+        <label class="tm-drive-folder">저장 폴더 이름
+          <input type="text" id="driveFolderInput" class="tm-input" value="멘티통" autocomplete="off">
+        </label>
+        <button type="button" class="tm-btn tm-btn-primary tm-btn-full" id="driveSaveNowBtn">드라이브에 저장하기</button>
+        <div id="driveStatus" class="tm-sheet-status" style="display:none;"></div>
+        <p class="tm-mini-hint">처음 한 번만 구글 로그인 창이 뜨고, 그 뒤에는 이 브라우저 세션 동안 유지됩니다. 앱이 직접 만든 파일만 다룰 수 있는 최소 권한(drive.file)으로 올리며, 다른 드라이브 파일은 읽지 않습니다.</p>
       </div>
     </div>
   </div>
