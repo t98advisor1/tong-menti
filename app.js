@@ -1395,13 +1395,7 @@
     el('fullscreenBtn').addEventListener('click', togglePresent);
     el('presExitBtn').addEventListener('click', togglePresent);
 
-    // 사이드바 접기/펼치기
-    if (el('toggleSidebarBtn') && el('tmWorkspace')) {
-      el('toggleSidebarBtn').addEventListener('click', function () {
-        el('tmWorkspace').classList.toggle('is-sidebar-collapsed');
-        setTimeout(renderStage, 120);
-      });
-    }
+    // 사이드바 접기/펼치기는 아래 v2-1 블록(toggleSidebar)에서 처리합니다.
 
     // ==================== 구글 시트 질문함 (AI가 시트에 질문을 넣고 여기서 불러오기) ====================
     var SHEET_URL_KEY = 'tong_menti_sheet_url_v1';
