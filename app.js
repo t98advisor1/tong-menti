@@ -842,7 +842,7 @@
       }
       return '<div class="tm-open-grid">' + list.map(function (it, idx) {
         return (
-          '<article class="tm-open-card">' +
+          '<article class="tm-open-card' + (openFlashId && it.id === openFlashId ? ' is-new' : '') + '">' +
             '<div class="tm-open-head"><span>' + esc(it.author || '익명') + '</span><button type="button" class="tm-open-del" data-del-open="' + idx + '">×</button></div>' +
             '<div class="tm-open-body">' + esc(it.text) + '</div>' +
             '<div class="tm-open-foot"><button type="button" class="tm-open-like" data-like-open="' + idx + '">♥ ' + (it.likes || 0) + '</button></div>' +
@@ -1024,6 +1024,9 @@
       el('summaryStrip').innerHTML = data.kpis.map(function (item) {
         return '<div class="tm-sum-card"><span>' + esc(item.k) + '</span><strong>' + esc(item.v) + '</strong></div>';
       }).join('');
+
+      updateStampLabel();
+      redrawBoard();
     }
 
     function scheduleRedraw() {
@@ -1070,7 +1073,9 @@
       } else if (p.kind === 'matrix2x2' && typeof p.x === 'number' && typeof p.y === 'number') {
         s.matrixPoints.push({ x: p.x, y: p.y });
       } else if (p.kind === 'open' && p.text) {
-        s.opens.unshift({ id: uid(), author: p.author || '익명', text: String(p.text).trim(), likes: 0, ts: Date.now() });
+        var newOpen = { id: uid(), author: p.author || '익명', text: String(p.text).trim(), likes: 0, ts: Date.now() };
+        s.opens.unshift(newOpen);
+        queueOpenSpotlight(s, newOpen);
       }
       scheduleRedraw();
     }
@@ -1237,12 +1242,14 @@
           s.matrixPoints.push({ x: Math.min(10, Math.max(1, Math.round(4 + Math.random() * 6))), y: Math.min(10, Math.max(1, Math.round(3 + Math.random() * 7))) });
         }
       } else {
+        var beforeOpenCount = s.opens.length;
         [
           { author: '김민수', text: '실생활 데이터로 그래프를 바로 비교해 보니 이해가 훨씬 빨랐습니다.', likes: 6 },
           { author: '이서연', text: '다음 시간에는 모둠별로 직접 설문 문항을 설계해 보고 싶어요!', likes: 9 },
           { author: '박지훈', text: '2×2 사분면으로 중요도와 시급성을 나눠보니 우선순위가 한눈에 들어옵니다.', likes: 5 },
           { author: '익명', text: '3번 예제 풀이 과정을 한 번 더 정리해 주실 수 있나요?', likes: 4 }
         ].forEach(function (o) { s.opens.unshift({ id: uid(), author: o.author, text: o.text, likes: o.likes, ts: Date.now() }); });
+        queueOpenSpotlight(s, s.opens[0], s.opens.length - beforeOpenCount);
       }
       persist(); renderStage();
       showToast('모의 학생 18명 응답을 반영했습니다.');
@@ -1254,7 +1261,8 @@
       s.words = {}; s.votes = s.options.map(function () { return 0; });
       s.scales = []; s.rankings = []; s.pointsList = []; s.matrixPoints = [];
       s.quizScores = {}; s.opens = []; s.submittedClients = {};
-      persist(); renderStage(); showToast('현재 질문 응답을 초기화했습니다.');
+      s.board = { items: [], stampNo: 1 };
+      persist(); renderStage(); updateStampLabel(); showToast('현재 질문 응답을 초기화했습니다.');
     });
 
     // 엑셀(CSV) 저장 (UTF-8 BOM 한글 완벽 호환)
@@ -1814,7 +1822,10 @@
       else if (e.key === 'ArrowLeft') goSlide(state.activeIndex - 1);
       else if (e.key === 'Escape') {
         closeMoreMenu();
+        if (boardState.tool !== 'cursor') { setBoardTool('cursor'); return; }
         if (document.body.classList.contains('is-present')) togglePresent();
+      } else if (e.key === '\\') {
+        toggleSidebar();
       }
     });
 
@@ -1842,6 +1853,616 @@
     el('copyJoinBtn').addEventListener('click', copyJoin);
     if (el('copyLinkMiniBtn')) el('copyLinkMiniBtn').addEventListener('click', copyJoin);
     window.addEventListener('resize', function () { renderStage(); });
+    // =====================================================================
+    // v2-1. 편집 패널 접기/펼치기 (태블릿 · 전체화면 공유 대응)
+    // =====================================================================
+    var SIDEBAR_KEY = 'tong_menti_sidebar_collapsed_v1';
+
+    function isSidebarCollapsed() {
+      return !!(el('tmWorkspace') && el('tmWorkspace').classList.contains('is-sidebar-collapsed'));
+    }
+
+    function setSidebarCollapsed(collapsed, remember) {
+      var ws = el('tmWorkspace');
+      if (!ws) return;
+      ws.classList.toggle('is-sidebar-collapsed', !!collapsed);
+      var btn = el('toggleSidebarBtn');
+      if (btn) {
+        btn.classList.toggle('is-collapsed', !!collapsed);
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        btn.title = collapsed ? '편집 패널 펼치기 (\\)' : '편집 패널 접기 (\\)';
+        btn.setAttribute('aria-label', collapsed ? '편집 패널 펼치기' : '편집 패널 접기');
+        var ico = btn.querySelector('.tm-icon-btn-ico');
+        var lbl = btn.querySelector('.tm-icon-btn-lbl');
+        if (ico) ico.textContent = collapsed ? '⟩' : '☰';
+        if (lbl) lbl.textContent = collapsed ? '펼치기' : '패널';
+      }
+      var fab = el('sidebarFab');
+      if (fab) fab.style.display = collapsed ? 'inline-flex' : 'none';
+      if (remember !== false) { try { localStorage.setItem(SIDEBAR_KEY, collapsed ? '1' : '0'); } catch (e) {} }
+      setTimeout(function () { renderStage(); syncBoardCanvas(); }, 90);
+    }
+
+    function toggleSidebar() {
+      setSidebarCollapsed(!isSidebarCollapsed());
+    }
+
+    if (el('toggleSidebarBtn')) el('toggleSidebarBtn').addEventListener('click', toggleSidebar);
+    if (el('sidebarFab')) el('sidebarFab').addEventListener('click', function () { setSidebarCollapsed(false); });
+    try { if (localStorage.getItem(SIDEBAR_KEY) === '1') setSidebarCollapsed(true, false); } catch (e) {}
+
+    // =====================================================================
+    // v2-2. 판서 도구: 펜 · 스탬프(①②③) · 지우개 · 선택
+    // =====================================================================
+    var boardState = { tool: 'cursor', dragging: false, lastPoint: null, erasing: false };
+    var boardCtx = null;
+    var openFlashId = null;
+
+    function curBoard() {
+      var s = curSlide();
+      if (!s.board || typeof s.board !== 'object') s.board = { items: [], stampNo: 1 };
+      if (!Array.isArray(s.board.items)) s.board.items = [];
+      if (typeof s.board.stampNo !== 'number') s.board.stampNo = 1;
+      return s.board;
+    }
+
+    function boardMetrics() {
+      var cv = el('boardCanvas');
+      var w = (cv && cv.clientWidth) || 1;
+      var h = (cv && cv.clientHeight) || 1;
+      return { w: w, h: h, min: Math.max(1, Math.min(w, h)) };
+    }
+
+    function drawBoardItems(ctx, items, w, h) {
+      var min = Math.max(1, Math.min(w, h));
+      (items || []).forEach(function (it) {
+        if (!it) return;
+        if (it.t === 'pen') {
+          if (!it.p || !it.p.length) return;
+          var color = it.c || '#e11d48';
+          var lw = Math.max(1.2, (it.w || 0.005) * min);
+          ctx.strokeStyle = color;
+          ctx.fillStyle = color;
+          ctx.lineWidth = lw;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          if (it.p.length === 1) {
+            ctx.beginPath();
+            ctx.arc(it.p[0][0] * w, it.p[0][1] * h, Math.max(0.9, lw / 2), 0, Math.PI * 2);
+            ctx.fill();
+            return;
+          }
+          ctx.beginPath();
+          it.p.forEach(function (pt, i) {
+            var x = pt[0] * w, y = pt[1] * h;
+            if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+          });
+          ctx.stroke();
+        } else if (it.t === 'stamp') {
+          var r = Math.max(8, (it.r || 0.03) * min);
+          var cx = it.x * w, cy = it.y * h;
+          ctx.beginPath();
+          ctx.fillStyle = it.c || '#e11d48';
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.lineWidth = Math.max(1.5, r * 0.12);
+          ctx.strokeStyle = 'rgba(255,255,255,0.94)';
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 ' + Math.round(r * 1.12) + 'px "Pretendard","Noto Sans KR",sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(it.n), cx, cy + r * 0.04);
+        }
+      });
+    }
+
+    function syncBoardCanvas() {
+      var cv = el('boardCanvas');
+      var stage = el('tmStage');
+      if (!cv || !stage) return;
+      var dpr = Math.min(2, window.devicePixelRatio || 1);
+      var w = stage.clientWidth || 1;
+      var h = stage.clientHeight || 1;
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      cv.style.width = w + 'px';
+      cv.style.height = h + 'px';
+      boardCtx = cv.getContext('2d');
+      if (boardCtx) boardCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      redrawBoard();
+    }
+
+    function redrawBoard() {
+      var cv = el('boardCanvas');
+      if (!cv) return;
+      if (!boardCtx) { boardCtx = cv.getContext('2d'); if (!boardCtx) return; }
+      var m = boardMetrics();
+      var dpr = Math.min(2, window.devicePixelRatio || 1);
+      boardCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      boardCtx.clearRect(0, 0, m.w, m.h);
+      drawBoardItems(boardCtx, curBoard().items, m.w, m.h);
+    }
+
+    function updateStampLabel() {
+      var lbl = el('stampCountLbl');
+      if (lbl) lbl.textContent = String(curBoard().stampNo);
+    }
+
+    function setBoardTool(tool) {
+      boardState.tool = tool;
+      boardState.dragging = false;
+      boardState.lastPoint = null;
+      boardState.erasing = false;
+      document.querySelectorAll('.tm-tool-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tool') === tool);
+      });
+      var cv = el('boardCanvas');
+      if (cv) cv.classList.toggle('is-active', tool !== 'cursor');
+      document.body.classList.toggle('is-board-active', tool !== 'cursor');
+      var clearBtn = el('boardClearBtn');
+      if (clearBtn) clearBtn.style.opacity = tool === 'cursor' ? '0.55' : '1';
+      if (tool === 'stamp') updateStampLabel();
+    }
+
+    function boardPoint(e) {
+      var cv = el('boardCanvas');
+      var r = cv.getBoundingClientRect();
+      return {
+        x: (e.clientX - r.left) / Math.max(1, r.width),
+        y: (e.clientY - r.top) / Math.max(1, r.height),
+        px: e.clientX - r.left,
+        py: e.clientY - r.top
+      };
+    }
+
+    function distToSeg(px, py, x1, y1, x2, y2) {
+      var dx = x2 - x1, dy = y2 - y1;
+      if (dx === 0 && dy === 0) return Math.hypot(px - x1, py - y1);
+      var t = ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy);
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    function eraseBoardAt(px, py) {
+      var m = boardMetrics();
+      var items = curBoard().items;
+      var rad = Math.max(12, m.min * 0.028);
+      var removed = false;
+      for (var i = items.length - 1; i >= 0; i--) {
+        var it = items[i], hit = false;
+        if (!it) continue;
+        if (it.t === 'stamp') {
+          var dx = it.x * m.w - px, dy = it.y * m.h - py;
+          hit = Math.hypot(dx, dy) < rad + Math.max(8, (it.r || 0.03) * m.min);
+        } else if (it.t === 'pen' && it.p && it.p.length) {
+          if (it.p.length === 1) {
+            hit = Math.hypot(it.p[0][0] * m.w - px, it.p[0][1] * m.h - py) < rad;
+          } else {
+            for (var j = 1; j < it.p.length && !hit; j++) {
+              hit = distToSeg(px, py,
+                it.p[j - 1][0] * m.w, it.p[j - 1][1] * m.h,
+                it.p[j][0] * m.w, it.p[j][1] * m.h) < rad + (it.w || 0.005) * m.min * 0.5;
+            }
+          }
+        }
+        if (hit) { items.splice(i, 1); removed = true; }
+      }
+      if (removed) redrawBoard();
+      return removed;
+    }
+
+    (function bindBoardEvents() {
+      var cv = el('boardCanvas');
+      if (!cv) return;
+      cv.addEventListener('pointerdown', function (e) {
+        if (boardState.tool === 'cursor') return;
+        e.preventDefault();
+        var pt = boardPoint(e);
+        var m = boardMetrics();
+        if (boardState.tool === 'pen') {
+          var item = { t: 'pen', c: '#e11d48', w: 4 / m.min, p: [[pt.x, pt.y]] };
+          curBoard().items.push(item);
+          boardState.dragging = true;
+          boardState.lastPoint = pt;
+          try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+          redrawBoard();
+        } else if (boardState.tool === 'stamp') {
+          var b = curBoard();
+          b.items.push({ t: 'stamp', n: b.stampNo || 1, x: pt.x, y: pt.y, r: 20 / m.min, c: '#e11d48' });
+          b.stampNo = (b.stampNo || 1) + 1;
+          if (b.items.length > 900) b.items.splice(0, b.items.length - 900);
+          updateStampLabel();
+          redrawBoard();
+          persist();
+        } else if (boardState.tool === 'eraser') {
+          boardState.dragging = true;
+          boardState.erasing = true;
+          try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+          if (eraseBoardAt(pt.px, pt.py)) boardState.lastPoint = pt;
+        }
+      });
+      cv.addEventListener('pointermove', function (e) {
+        if (!boardState.dragging || boardState.tool === 'cursor') return;
+        e.preventDefault();
+        var pt = boardPoint(e);
+        var m = boardMetrics();
+        if (boardState.tool === 'pen') {
+          var b = curBoard();
+          var item = b.items[b.items.length - 1];
+          if (!item || item.t !== 'pen') return;
+          var last = item.p[item.p.length - 1];
+          var minStep = 1.5 / m.min;
+          if (Math.abs(pt.x - last[0]) < minStep && Math.abs(pt.y - last[1]) < minStep) return;
+          if (item.p.length > 1200) return;
+          item.p.push([pt.x, pt.y]);
+          redrawBoard();
+        } else if (boardState.tool === 'eraser') {
+          if (eraseBoardAt(pt.px, pt.py)) boardState.lastPoint = pt;
+        }
+      });
+      function endStroke() {
+        if (!boardState.dragging) return;
+        boardState.dragging = false;
+        boardState.lastPoint = null;
+        persist();
+      }
+      cv.addEventListener('pointerup', endStroke);
+      cv.addEventListener('pointercancel', endStroke);
+      cv.addEventListener('pointerleave', function () { if (boardState.tool === 'pen') endStroke(); });
+
+      document.querySelectorAll('.tm-tool-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () { setBoardTool(btn.getAttribute('data-tool')); });
+      });
+      var clearBtn = el('boardClearBtn');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', function () {
+          var b = curBoard();
+          if (!b.items.length) { showToast('이 질문에 그린 필기가 없습니다.'); return; }
+          b.items = [];
+          b.stampNo = 1;
+          redrawBoard();
+          updateStampLabel();
+          persist();
+          showToast('이 질문의 필기와 스탬프를 모두 지웠습니다.');
+        });
+      }
+    })();
+
+    if (window.ResizeObserver && el('tmStage')) {
+      var boardRoTimer = null;
+      new ResizeObserver(function () {
+        clearTimeout(boardRoTimer);
+        boardRoTimer = setTimeout(syncBoardCanvas, 120);
+      }).observe(el('tmStage'));
+    }
+    setTimeout(syncBoardCanvas, 60);
+    setBoardTool('cursor');
+
+    // =====================================================================
+    // v2-3. 새 자유 의견 · Q&A 카톡 말풍선 (3초 스포트라이트 → 카드 정착)
+    // =====================================================================
+    var spotState = { active: false, timer: null, debounce: null, pending: [], closeAt: 0 };
+
+    function queueOpenSpotlight(slide, item, carryCount) {
+      if (!item) return;
+      if (!slide || slide.type !== 'open') return;
+      if (slide.id !== curSlide().id) return;
+      if (slide.hideResults) return;
+      spotState.pending.push({ item: item, carry: carryCount || 0 });
+      clearTimeout(spotState.debounce);
+      spotState.debounce = setTimeout(flushOpenSpotlight, spotState.active ? 260 : 420);
+    }
+
+    function flushOpenSpotlight() {
+      if (spotState.active) return;
+      if (!spotState.pending.length) return;
+      var gap = 800 - (Date.now() - spotState.closeAt);
+      if (spotState.closeAt && gap > 0) {
+        clearTimeout(spotState.debounce);
+        spotState.debounce = setTimeout(flushOpenSpotlight, gap);
+        return;
+      }
+      var burst = spotState.pending.slice();
+      spotState.pending = [];
+      var latest = burst[burst.length - 1];
+      var count = Math.max(latest.carry || 0, burst.length);
+      showOpenSpotlight(latest.item, count);
+    }
+
+    function showOpenSpotlight(item, count) {
+      var host = el('openSpotlight');
+      if (!host || !item) return;
+      spotState.active = true;
+      var author = String(item.author || '익명');
+      if (el('spotAuthor')) el('spotAuthor').textContent = author;
+      if (el('spotText')) el('spotText').textContent = String(item.text || '');
+      if (el('spotAvatar')) el('spotAvatar').textContent = author === '익명' ? '?' : author.slice(0, 1);
+      if (el('spotCount')) el('spotCount').textContent = count + '건';
+      spotState.currentItem = item;
+      host.classList.add('show');
+      host.setAttribute('aria-hidden', 'false');
+      clearTimeout(spotState.timer);
+      spotState.timer = setTimeout(function () { closeOpenSpotlight(item); }, 3000);
+    }
+
+    function closeOpenSpotlight(item) {
+      var host = el('openSpotlight');
+      clearTimeout(spotState.timer);
+      if (host) {
+        host.classList.remove('show');
+        host.setAttribute('aria-hidden', 'true');
+      }
+      spotState.active = false;
+      spotState.closeAt = Date.now();
+      if (item && item.id) {
+        openFlashId = item.id;
+        if (curSlide().type === 'open') renderStage();
+        setTimeout(function () {
+          if (openFlashId === item.id) { openFlashId = null; }
+        }, 2200);
+      }
+      if (spotState.pending.length) {
+        clearTimeout(spotState.debounce);
+        spotState.debounce = setTimeout(flushOpenSpotlight, 260);
+      }
+    }
+
+    (function bindSpotlight() {
+      var host = el('openSpotlight');
+      if (!host) return;
+      host.addEventListener('click', function () { closeOpenSpotlight(spotState.currentItem || null); });
+    })();
+
+    // =====================================================================
+    // v2-4. 구글 드라이브 저장 (이미지 PNG · JSON)
+    // =====================================================================
+    var GOOGLE_CLIENT_ID = '700015728284-ltijch3i38nttuvhejqj0hhnag8vonj0.apps.googleusercontent.com';
+    var DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
+    var driveToken = '';
+    var driveUser = null;
+    var driveTokenClient = null;
+    var drivePending = null;
+    var driveFolderCache = {};
+    var driveBusy = false;
+
+    function ensureGis() {
+      return new Promise(function (resolve, reject) {
+        if (window.google && window.google.accounts && window.google.accounts.oauth2) return resolve();
+        var done = false;
+        window.__tmGisReady = window.__tmGisReady || new Promise(function (res, rej) {
+          var s = document.createElement('script');
+          s.src = 'https://accounts.google.com/gsi/client';
+          s.async = true;
+          s.defer = true;
+          s.onload = function () {
+            if (window.google && window.google.accounts) res();
+            else rej(new Error('gis'));
+          };
+          s.onerror = function () { rej(new Error('gis-load')); };
+          document.head.appendChild(s);
+          setTimeout(function () { rej(new Error('gis-timeout')); }, 12000);
+        });
+        window.__tmGisReady.then(function () { done = true; resolve(); }, function (e) { done = true; reject(e); });
+        void done;
+      });
+    }
+
+    function updateDriveAcctUi() {
+      var line = el('driveAcctLine');
+      if (!line) return;
+      if (driveUser && driveUser.email) {
+        line.textContent = '연결된 구글 계정: ' + driveUser.email + ' · 저장할 때마다 이 계정의 드라이브에 올라갑니다.';
+        line.classList.add('is-on');
+      } else if (driveToken) {
+        line.textContent = '구글 계정에 연결되었습니다.';
+        line.classList.add('is-on');
+      } else {
+        line.textContent = '아직 구글 계정에 로그인하지 않았습니다. 저장할 때 한 번만 로그인하면 됩니다.';
+        line.classList.remove('is-on');
+      }
+    }
+
+    function driveStatus(msg, ok) {
+      var box = el('driveStatus');
+      if (!box) return;
+      if (!msg) { box.style.display = 'none'; box.innerHTML = ''; return; }
+      box.style.display = 'block';
+      box.className = 'tm-sheet-status ' + (ok === false ? 'err' : 'ok');
+      box.innerHTML = msg;
+    }
+
+    function initDriveClient() {
+      driveTokenClient = window.google.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE_CLIENT_ID,
+        scope: DRIVE_SCOPE,
+        callback: function (resp) {
+          var p = drivePending;
+          drivePending = null;
+          if (!p) return;
+          if (!resp || resp.error || !resp.access_token) {
+            p.reject(new Error(resp && resp.error ? String(resp.error) : 'no-token'));
+            return;
+          }
+          driveToken = resp.access_token;
+          fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + driveToken } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (u) { if (u) driveUser = u; })
+            .catch(function () {})
+            .then(function () { updateDriveAcctUi(); p.resolve(driveToken); });
+        }
+      });
+    }
+
+    function requestDriveToken() {
+      return new Promise(function (resolve, reject) {
+        ensureGis().then(function () {
+          if (!driveTokenClient) initDriveClient();
+          drivePending = { resolve: resolve, reject: reject };
+          driveTokenClient.requestAccessToken({ prompt: driveToken ? '' : 'consent' });
+        }).catch(reject);
+      });
+    }
+
+    function ensureHtml2Canvas() {
+      return new Promise(function (resolve, reject) {
+        if (window.html2canvas) return resolve(window.html2canvas);
+        window.__tmH2C = window.__tmH2C || new Promise(function (res, rej) {
+          var s = document.createElement('script');
+          s.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+          s.async = true;
+          s.onload = function () { window.html2canvas ? res(window.html2canvas) : rej(new Error('h2c')); };
+          s.onerror = function () { rej(new Error('h2c-load')); };
+          document.head.appendChild(s);
+          setTimeout(function () { rej(new Error('h2c-timeout')); }, 12000);
+        });
+        window.__tmH2C.then(resolve, reject);
+      });
+    }
+
+    function captureStageBlob() {
+      return ensureHtml2Canvas().then(function (h2c) {
+        var target = el('tmStage');
+        return h2c(target, {
+          backgroundColor: '#f8fafc',
+          scale: Math.min(2, Math.max(1, window.devicePixelRatio || 1.5)),
+          useCORS: true,
+          logging: false,
+          ignoreElements: function (node) {
+            return !!(node && node.getAttribute && node.getAttribute('data-html2canvas-ignore') === 'true');
+          }
+        });
+      }).then(function (canvas) {
+        return new Promise(function (resolve, reject) {
+          canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error('png')); }, 'image/png');
+        });
+      });
+    }
+
+    function driveApiFetch(url, opts) {
+      opts = opts || {};
+      opts.headers = Object.assign({ Authorization: 'Bearer ' + driveToken }, opts.headers || {});
+      return fetch(url, opts).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      });
+    }
+
+    function ensureDriveFolder(name) {
+      name = String(name || '멘티통').trim() || '멘티통';
+      if (driveFolderCache[name]) return Promise.resolve(driveFolderCache[name]);
+      var q = "mimeType = 'application/vnd.google-apps.folder' and trashed = false and name = '" + name.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
+      var listUrl = 'https://www.googleapis.com/drive/v3/files?pageSize=5&fields=files(id,name)&spaces=drive&q=' + encodeURIComponent(q);
+      return driveApiFetch(listUrl).then(function (d) {
+        var f = (d.files || [])[0];
+        if (f && f.id) { driveFolderCache[name] = f.id; return f.id; }
+        return driveApiFetch('https://www.googleapis.com/drive/v3/files?fields=id,name', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: name, mimeType: 'application/vnd.google-apps.folder' })
+        }).then(function (cd) {
+          driveFolderCache[name] = cd.id;
+          return cd.id;
+        });
+      });
+    }
+
+    function uploadDriveFile(blob, fileName, folderId) {
+      var form = new FormData();
+      form.append('metadata', new Blob([JSON.stringify({ name: fileName, parents: [folderId] })], { type: 'application/json; charset=UTF-8' }));
+      form.append('file', blob);
+      return fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + driveToken },
+        body: form
+      }).then(function (r) {
+        if (!r.ok) {
+          return r.text().then(function (t) { throw new Error('업로드 실패 (HTTP ' + r.status + ') ' + t.slice(0, 160)); });
+        }
+        return r.json();
+      });
+    }
+
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+    function buildDriveFileName(ext) {
+      var s = curSlide();
+      var d = new Date();
+      var stamp = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes());
+      var label = (TYPE_META[s.type] ? TYPE_META[s.type].label : '질문').replace(/[\\/:*?"<>|]/g, '');
+      return '멘티통_' + stamp + '_질문' + (state.activeIndex + 1) + '_' + label + '.' + ext;
+    }
+
+    function saveToDrive(fmt) {
+      if (driveBusy) return;
+      var folderName = (el('driveFolderInput') && el('driveFolderInput').value.trim()) || '멘티통';
+      var needLogin = !driveToken;
+      var loginPromise = null;
+      if (needLogin) {
+        loginPromise = requestDriveToken();
+      }
+      driveBusy = true;
+      var btn = el('driveSaveNowBtn');
+      if (btn) btn.disabled = true;
+
+      var chain = loginPromise || Promise.resolve();
+      chain.then(function () {
+        driveStatus(fmt === 'json' ? '응답 데이터를 정리하는 중...' : '화면 이미지를 만드는 중...', true);
+        if (fmt === 'json') {
+          var payload = {
+            app: 'T-ong 멘티미터',
+            appUrl: location.origin + location.pathname,
+            exportedAt: new Date().toISOString(),
+            roomCode: state.roomCode,
+            activeIndex: state.activeIndex,
+            slides: state.slides
+          };
+          return new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        }
+        return captureStageBlob();
+      }).then(function (blob) {
+        driveStatus('내 드라이브 폴더를 확인하는 중...', true);
+        return ensureDriveFolder(folderName).then(function (folderId) {
+          driveStatus('드라이브에 올리는 중...', true);
+          var ext = fmt === 'json' ? 'json' : 'png';
+          return uploadDriveFile(blob, buildDriveFileName(ext), folderId).then(function (up) {
+            var link = up.webViewLink || ('https://drive.google.com/file/d/' + up.id + '/view');
+            driveStatus('저장 완료! 내 드라이브 <b>' + esc(folderName) + '</b> 폴더에 <b>' + esc(up.name || '') + '</b> 파일로 저장했습니다.<br><a href="' + link + '" target="_blank" rel="noopener noreferrer">저장한 파일 열기 ↗</a>', true);
+            showToast('구글 드라이브(' + folderName + ')에 저장했습니다.');
+          });
+        });
+      }).catch(function (e) {
+        var msg = String((e && e.message) || e || '알 수 없는 오류');
+        if (/no-token|access_denied|popup|origin|client/i.test(msg)) {
+          driveStatus('구글 로그인이 취소되었거나 이 주소에서의 로그인이 허용되지 않았습니다. 브라우저 팝업 차단을 풀고 다시 시도해 주세요. (' + esc(msg) + ')', false);
+        } else {
+          driveStatus('저장하지 못했습니다: ' + esc(msg) + '<br>잠시 후 다시 시도해 주세요.', false);
+        }
+      }).then(function () {
+        driveBusy = false;
+        if (btn) btn.disabled = false;
+      });
+    }
+
+    function openDriveModal() {
+      driveStatus('');
+      updateDriveAcctUi();
+      el('driveModal').classList.add('show');
+      ensureGis().catch(function () {});
+    }
+
+    if (el('driveSaveBtn')) el('driveSaveBtn').addEventListener('click', openDriveModal);
+    if (el('exportDriveBtn')) el('exportDriveBtn').addEventListener('click', openDriveModal);
+    if (el('driveSaveNowBtn')) {
+      el('driveSaveNowBtn').addEventListener('click', function () {
+        var picked = document.querySelector('input[name="driveFmt"]:checked');
+        saveToDrive(picked && picked.value === 'json' ? 'json' : 'png');
+      });
+    }
+    // 구글 로그인 라이브러리를 미리 받아 두어 버튼 클릭 시 팝업이 막히지 않게 함
+    setTimeout(function () { ensureGis().catch(function () {}); }, 1500);
 
     renderQrCodes();
     renderAll();
