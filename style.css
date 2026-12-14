@@ -877,3 +877,7 @@ body.is-present .tm-board-tools { bottom: 74px; }
   .tm-tool-btn span { font-size: 0.86rem; }
   .tm-spot-bubble { padding: 16px 16px; border-radius: 16px; }
 }
+
+/* 플로팅 판서 팔레트가 하단 요약 카드를 가리지 않도록 스테이지 아래 여백 확보 */
+.tm-stage { padding-bottom: 74px; }
+@media (max-width: 720px) { .tm-stage { padding-bottom: 66px; } }

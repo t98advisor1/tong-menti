@@ -2268,10 +2268,20 @@
       box.innerHTML = msg;
     }
 
+    function settleDrivePending(err, token) {
+      var p = drivePending;
+      drivePending = null;
+      if (!p) return;
+      if (err) p.reject(err); else p.resolve(token);
+    }
+
     function initDriveClient() {
       driveTokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: GOOGLE_CLIENT_ID,
         scope: DRIVE_SCOPE,
+        error_callback: function (err) {
+          settleDrivePending(new Error((err && (err.type || err.message)) || 'google-auth-error'));
+        },
         callback: function (resp) {
           var p = drivePending;
           drivePending = null;
@@ -2292,11 +2302,21 @@
 
     function requestDriveToken() {
       return new Promise(function (resolve, reject) {
+        var settled = false;
+        var timer = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          settleDrivePending(new Error('timeout'));
+        }, 90000);
+        var wrap = {
+          resolve: function (v) { settled = true; clearTimeout(timer); resolve(v); },
+          reject: function (e) { settled = true; clearTimeout(timer); reject(e); }
+        };
         ensureGis().then(function () {
           if (!driveTokenClient) initDriveClient();
-          drivePending = { resolve: resolve, reject: reject };
+          drivePending = wrap;
           driveTokenClient.requestAccessToken({ prompt: driveToken ? '' : 'consent' });
-        }).catch(reject);
+        }).catch(function (e) { wrap.reject(e); });
       });
     }
 
@@ -2457,6 +2477,31 @@
     }
     // 구글 로그인 라이브러리를 미리 받아 두어 버튼 클릭 시 팝업이 막히지 않게 함
     setTimeout(function () { ensureGis().catch(function () {}); }, 1500);
+
+    // TEMP: 캡처 검증용 (검수 후 삭제)
+    if (params.get('captureTest') === '1') {
+      setTimeout(function () {
+        try {
+          var b = curBoard();
+          var mn = boardMetrics().min;
+          var pts = [];
+          for (var i = 0; i <= 40; i++) pts.push([0.24 + i * 0.011, 0.30 + Math.sin(i / 3) * 0.05]);
+          b.items.push({ t: 'pen', c: '#e11d48', w: 4 / mn, p: pts });
+          b.items.push({ t: 'stamp', n: 1, x: 0.5, y: 0.46, r: 20 / mn, c: '#e11d48' });
+          b.items.push({ t: 'stamp', n: 2, x: 0.62, y: 0.46, r: 20 / mn, c: '#e11d48' });
+          b.stampNo = 3;
+          updateStampLabel();
+          redrawBoard();
+          captureStageBlob().then(function (blob) {
+            document.title = 'CAP ' + blob.size;
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'tm_capture_test.png';
+            a.click();
+          }).catch(function (e) { document.title = 'CAPERR ' + (e && e.message); });
+        } catch (e) { document.title = 'CAPERR2 ' + e.message; }
+      }, 1200);
+    }
 
     renderQrCodes();
     renderAll();
